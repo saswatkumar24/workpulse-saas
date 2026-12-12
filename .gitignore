@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+*.db
+*.sqlite3
+
+# Node
+dashboard/node_modules/
+dashboard/dist/
+
+# Desktop Builds
+agent/build/
+agent/dist/
+agent/*.spec
+*.dmg
+*.exe
+*.app/
+.env
+.DS_Store

@@ -1,0 +1,73 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+}
+
+.table-wrapper {
+  overflow: auto;
+  max-inline-size: 100%;
+  max-block-size: min(560px, 72vh);
+  container-type: inline-size;
+}
+
+.wp-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.wp-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+}
+
+@container (width < 680px) {
+  .wp-table-responsive,
+  .wp-table-responsive thead,
+  .wp-table-responsive tbody,
+  .wp-table-responsive tr,
+  .wp-table-responsive th,
+  .wp-table-responsive td {
+    display: block;
+  }
+  .wp-table-responsive thead {
+    display: none;
+  }
+  .wp-table-responsive tbody tr {
+    margin-block-end: 0.75rem;
+    border: 1px solid rgb(51 65 85);
+    border-radius: 0.75rem;
+    padding: 0.5rem 0.75rem;
+    background: rgb(15 23 42 / 0.7);
+  }
+  .wp-table-responsive tbody td[data-label]::before {
+    content: attr(data-label) ": ";
+    font-weight: 600;
+    color: rgb(148 163 184);
+    margin-inline-end: 0.35rem;
+  }
+}
+
+dialog.wp-dialog:modal {
+  overscroll-behavior: contain;
+  margin: 0;
+  margin-inline-start: auto;
+  block-size: 100dvh;
+  max-block-size: 100dvh;
+  inline-size: min(680px, 100vw);
+  max-inline-size: 100vw;
+  border: none;
+  border-inline-start: 1px solid rgb(51 65 85);
+  background: rgb(15 23 42);
+  color: rgb(241 245 249);
+  padding: 0;
+}
+
+dialog.wp-dialog::backdrop {
+  background: rgb(2 6 23 / 0.75);
+  backdrop-filter: blur(4px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}

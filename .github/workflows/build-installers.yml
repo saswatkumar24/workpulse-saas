@@ -1,0 +1,63 @@
+name: Build Desktop Installers (.exe & .dmg)
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ "v*" ]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install Windows dependencies & build EXE
+        working-directory: agent
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-win.txt
+          pyinstaller --noconsole --onefile --name WorkPulseAgent agent.py
+      - name: Build WorkPulseSetup.exe (Inno Setup)
+        uses: Minionguyjpro/Inno-Setup-Action@v1.2.2
+        with:
+          path: agent/installer.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WorkPulseSetup-Windows
+          path: agent/Output/WorkPulseSetup.exe
+
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install macOS dependencies & build DMG
+        working-directory: agent
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-mac.txt
+          chmod +x build_macos_dmg.sh
+          PYINSTALLER_BIN=pyinstaller ./build_macos_dmg.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WorkPulseAgent-macOS
+          path: agent/WorkPulseAgent.dmg
+
+  release:
+    needs: [build-windows, build-macos]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            WorkPulseSetup-Windows/WorkPulseSetup.exe
+            WorkPulseAgent-macOS/WorkPulseAgent.dmg
