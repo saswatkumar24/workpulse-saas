@@ -249,18 +249,36 @@ def install_macos_launch_agent(config_path: str) -> None:
     subprocess.run(["launchctl", "load", plist_path], stderr=subprocess.DEVNULL)
 
 
+def start_windows_background_agent(config_path: str) -> None:
+    if platform.system() != "Windows":
+        return
+    flags = getattr(subprocess, "DETACHED_PROCESS", 0x00000008) | getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+    cmd = [sys.executable, "--headless", "--config", config_path] if getattr(sys, "frozen", False) else [
+        sys.executable, os.path.abspath(__file__), "--headless", "--config", config_path
+    ]
+    subprocess.Popen(cmd, creationflags=flags, close_fds=True)
+
+
 def run_setup_gui(config_path: str) -> Optional[Dict[str, Any]]:
-    """Prompt user once via native GUI window for Server URL and Employee API Key."""
+    """Prompt user via native GUI window for Server URL and Employee API Key, then exit cleanly."""
     try:
         import tkinter as tk
-        from tkinter import messagebox
     except Exception:
         return None
+
+    existing_cfg: Dict[str, Any] = {}
+    if os.path.exists(config_path):
+        try:
+            with open(config_path, "r", encoding="utf-8") as f:
+                existing_cfg = json.load(f)
+        except Exception:
+            pass
 
     result: Dict[str, Any] = {}
     root = tk.Tk()
     root.title("WorkPulse Agent Setup")
-    root.geometry("460x260")
+    root.geometry("480x290")
+    root.resizable(False, False)
     root.configure(bg="#0f172a")
 
     tk.Label(
@@ -282,62 +300,74 @@ def run_setup_gui(config_path: str) -> Optional[Dict[str, Any]]:
     frame.pack(padx=24, fill="x")
 
     tk.Label(frame, text="Server URL", fg="#cbd5e1", bg="#0f172a", anchor="w").pack(fill="x")
-    url_var = tk.StringVar(value="http://127.0.0.1:8001")
+    url_var = tk.StringVar(value=existing_cfg.get("SERVER_URL", "https://workpulse-saas-api.onrender.com"))
     tk.Entry(frame, textvariable=url_var).pack(fill="x", pady=(2, 10))
 
     tk.Label(frame, text="Employee API Key (X-API-Key)", fg="#cbd5e1", bg="#0f172a", anchor="w").pack(fill="x")
-    key_var = tk.StringVar(value="emp_key_3")
-    tk.Entry(frame, textvariable=key_var).pack(fill="x", pady=(2, 14))
+    key_var = tk.StringVar(value=existing_cfg.get("API_KEY", "emp_key_3"))
+    tk.Entry(frame, textvariable=key_var).pack(fill="x", pady=(2, 10))
+
+    status_var = tk.StringVar(value="")
+    status_lbl = tk.Label(frame, textvariable=status_var, fg="#34d399", bg="#0f172a", font=("Helvetica", 10))
+    status_lbl.pack(fill="x", pady=(0, 6))
 
     def on_save() -> None:
         s_url = url_var.get().strip().rstrip("/")
         a_key = key_var.get().strip()
         if not s_url or not a_key:
-            messagebox.showerror("Missing Fields", "Both Server URL and Employee API Key are required.")
+            status_lbl.configure(fg="#fb7185")
+            status_var.set("Both Server URL and Employee API Key are required.")
             return
         os.makedirs(os.path.dirname(config_path), exist_ok=True)
         cfg = {
             "SERVER_URL": s_url,
             "API_KEY": a_key,
-            "POLL_INTERVAL_SECONDS": 10,
-            "FLUSH_INTERVAL_SECONDS": 30,
-            "IDLE_THRESHOLD_SECONDS": 180,
+            "POLL_INTERVAL_SECONDS": int(existing_cfg.get("POLL_INTERVAL_SECONDS", 10)),
+            "FLUSH_INTERVAL_SECONDS": int(existing_cfg.get("FLUSH_INTERVAL_SECONDS", 30)),
+            "IDLE_THRESHOLD_SECONDS": int(existing_cfg.get("IDLE_THRESHOLD_SECONDS", 180)),
         }
         with open(config_path, "w", encoding="utf-8") as f:
             json.dump(cfg, f, indent=2)
+
+        status_lbl.configure(fg="#34d399")
+        status_var.set("Saved! Starting background tracker...")
+        root.update_idletasks()
+
         if platform.system() == "Darwin":
             install_macos_launch_agent(config_path)
+        elif platform.system() == "Windows":
+            start_windows_background_agent(config_path)
+
         result.update(cfg)
-        messagebox.showinfo("WorkPulse Ready", "Configuration saved! WorkPulse is now tracking your workday in the background.")
-        root.destroy()
+        root.after(450, root.destroy)
 
     tk.Button(
         root,
-        text="Save & Start Tracking",
+        text="Save & Start Background Tracking",
         command=on_save,
         bg="#0ea5e9",
         fg="#020617",
         font=("Helvetica", 11, "bold"),
         padx=14,
         pady=6,
-    ).pack(pady=6)
+    ).pack(pady=4)
 
     root.mainloop()
     return result or None
 
 
-def load_or_setup_config(config_path: str, headless: bool) -> Dict[str, Any]:
-    # Check bundled config.json next to executable/script first
+def load_or_setup_config(config_path: str, headless: bool) -> Optional[Dict[str, Any]]:
+    # Interactive GUI mode (double-clicking WorkPulseAgent.app / setup shortcut) configures & launches background worker then exits
+    if not headless:
+        run_setup_gui(config_path)
+        return None
+
     bundled = os.path.join(os.path.dirname(os.path.abspath(sys.executable if getattr(sys, "frozen", False) else __file__)), "config.json")
     for candidate in (config_path, bundled):
         if os.path.exists(candidate):
             with open(candidate, "r", encoding="utf-8") as f:
                 return json.load(f)
-    if not headless:
-        gui_cfg = run_setup_gui(config_path)
-        if gui_cfg:
-            return gui_cfg
-    raise FileNotFoundError(f"Config not found at {config_path}. Create config.json or launch without --headless.")
+    raise FileNotFoundError(f"Config not found at {config_path}. Launch without --headless to configure.")
 
 
 def main() -> None:
@@ -347,7 +377,10 @@ def main() -> None:
     parser.add_argument("--once", action="store_true", help="Poll once, flush once, and exit")
     args = parser.parse_args()
 
-    cfg = load_or_setup_config(args.config, args.headless)
+    # --once implies headless config loading if config already exists
+    cfg = load_or_setup_config(args.config, headless=(args.headless or args.once))
+    if cfg is None:
+        return
     server_url = cfg["SERVER_URL"]
     api_key = cfg["API_KEY"]
     poll_sec = max(5, int(cfg.get("POLL_INTERVAL_SECONDS", 10)))
